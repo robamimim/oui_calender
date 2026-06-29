@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>放送大学 シラバス→カレンダー変換ツール</title>
+    <style>
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; background: #f5f7fa; color: #333; line-height: 1.6; }
+        h1 { text-align: center; color: #005bac; margin-bottom: 30px; }
+        .card { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        label { font-weight: bold; display: block; margin-bottom: 8px; }
+        textarea { width: 100%; height: 250px; padding: 12px; border: 1px solid #ccd4dc; border-radius: 6px; box-sizing: border-box; resize: vertical; font-size: 14px; margin-bottom: 20px; }
+        textarea:focus { border-color: #005bac; outline: none; box-shadow: 0 0 0 3px rgba(0,91,172,0.1); }
+        button { display: block; width: 100%; background: #005bac; color: white; border: none; padding: 14px; font-size: 16px; font-weight: bold; border-radius: 6px; cursor: pointer; transition: background 0.2s; }
+        button:hover { background: #004480; }
+        .footer { text-align: center; margin-top: 40px; font-size: 12px; color: #778899; }
+    </style>
+</head>
+<body>
+
+    <h1>OUJ シラバス ➔ カレンダー変換</h1>
+
+    <div class="card">
+        <label for="syllabusInput">シラバスのテキストをここに貼り付けてください：</label>
+        <textarea id="syllabusInput" placeholder="シラバスのテキストを丸ごとコピー＆ペーストしてください。自動で『放送授業』か『オンライン授業』かを判別します..."></textarea>
+        
+        <button onclick="generateIcs()">.icsファイルを生成してダウンロード</button>
+    </div>
+
+    <div class="footer">
+        © 2026 放送大学ライフハックツール
+    </div>
+
+    <script>
+        const dayMap = { '月': 'MO', '火': 'TU', '水': 'WE', '木': 'TH', '金': 'FR', '土': 'SA', '日': 'SU' };
+
+        function getFirstDateOfOctober2026(dayStr) {
+            const baseDates = { '木': '20261001', '金': '20261002', '土': '20261003', '日': '20261004', '月': '20261005', '火': '20261006', '水': '20261007' };
+            return baseDates[dayStr] || '20261007';
+        }
+
+        function generateIcs() {
+            const text = document.getElementById('syllabusInput').value;
+            if (!text.trim()) {
+                alert('シラバスのテキストを入力してください。');
+                return;
+            }
+
+            // 1. 授業タイプの判別（オンライン授業かどうか）
+            let isOnline = text.includes("オンライン上の学習で評価する") || text.includes("オンライン授業");
+
+            // 2. 科目名とコードの抽出
+            const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+            let subjectName = lines[0] || '放送大学科目';
+            if (subjectName === 'シラバス参照') subjectName = lines[1] || '放送大学科目';
+
+            const codeMatch = text.match(/科目コード\s*(\d{7})/);
+            const subCode = codeMatch ? codeMatch[1] : Math.random().toString(36).substring(2, 9);
+
+            // 3. 曜日・時間の抽出
+            const dayMatch = text.match(/（([日月火水木金土])曜）/);
+            const timeMatch = text.match(/(\d{2}):(\d{2})～(\d{2}):(\d{2})/);
+
+            let dayCode = 'WE'; let firstDate = '20261007'; let startTime = '0600'; let endTime = '0645';
+            if (dayMatch) { dayCode = dayMap[dayMatch[1]]; firstDate = getFirstDateOfOctober2026(dayMatch[1]); }
+            if (timeMatch) { startTime = timeMatch[1] + timeMatch[2]; endTime = timeMatch[3] + timeMatch[4]; }
+
+            // 4. カレンダーデータの組み立て
+            let icsLines = [
+                'BEGIN:VCALENDAR',
+                'VERSION:2.0',
+                'PRODID:-//OUJ Auto Calendar Generator v4//JP',
+                'CALSCALE:GREGORIAN',
+                'METHOD:PUBLISH',
+                ''
+            ];
+
+            // 最終評価（試験 or レポート）の追加
+            let examSummary = `🚨「${subjectName}」単位認定試験 提出期間`;
+            let examDesc = `Web提出期間: 2027/01/17 09:00 ～ 2027/01/25 17:00`;
+            if (isOnline) {
+                examSummary = `🚨【提出期限】${subjectName} 最終レポート期間`;
+                examDesc = `オンライン上で評価される最終レポート（または最終課題）の提出期間目安です。\\n必ずWAKABA等で確定した締切を確認してください。`;
+            }
+
+            icsLines.push(
+                'BEGIN:VEVENT',
+                `UID:ouj-exam-${subCode}`,
+                'DTSTART;VALUE=DATE:20270117',
+                'DTEND;VALUE=DATE:20270126',
+                `SUMMARY:${examSummary}`,
+                `DESCRIPTION:${examDesc}`,
+                'END:VEVENT',
+                ''
+            );
+
+            // 授業タイプ別のスケジュール生成
+            if (isOnline) {
+                // 【オンライン授業】毎週水曜朝9:00〜10:00に全8回分を生成
+                let baseDate = new Date(2026, 9, 7); // 2026年10月7日
+                for (let i = 1; i <= 8; i++) {
+                    let yyyy = baseDate.getFullYear();
+                    let mm = String(baseDate.getMonth() + 1).padStart(2, '0');
+                    let dd = String(baseDate.getDate()).padStart(2, '0');
+                    let dateStr = `${yyyy}${mm}${dd}`;
+
+                    icsLines.push(
+                        'BEGIN:VEVENT',
+                        `UID:ouj-online-w${i}-${subCode}`,
+                        `DTSTART;TZID=Asia/Tokyo:${dateStr}T090000`,
+                        `DTEND;TZID=Asia/Tokyo:${dateStr}T100000`,
+                        `SUMMARY:📖${subjectName}（第${i}回）`,
+                        `DESCRIPTION:第${i}回の動画視聴＋小テストの回答を完了させましょう！`,
+                        'END:VEVENT',
+                        ''
+                    );
+                    baseDate.setDate(baseDate.getDate() + 7);
+                }
+            } else {
+                // 【通常の放送授業】全15回＋通信指導
+                icsLines.push(
+                    'BEGIN:VEVENT',
+                    `UID:ouj-midterm-${subCode}`,
+                    'DTSTART;VALUE=DATE:20261105',
+                    'DTEND;VALUE=DATE:20261126',
+                    'SUMMARY:🚨通信指導 提出期間',
+                    'DESCRIPTION:Web（システムWAKABA）から通信指導を提出してください。\\n０点でもOK！成績には影響しません。提出しないと、1月の単位認定試験が受けられなくなります。',
+                    'END:VEVENT',
+                    '',
+                    'BEGIN:VEVENT',
+                    `UID:ouj-class-${subCode}`,
+                    `DTSTART;TZID=Asia/Tokyo:${firstDate}T${startTime}00`,
+                    `DTEND;TZID=Asia/Tokyo:${firstDate}T${endTime}00`,
+                    `RRULE:FREQ=WEEKLY;COUNT=15;BYDAY=${dayCode}`,
+                    `SUMMARY:${subjectName} 講義（全15回）`,
+                    `DESCRIPTION:テレビ/ラジオの放送時間、またはインターネット配信で1コマずつ受講を進めましょう。`,
+                    'END:VEVENT',
+                    ''
+                );
+            }
+
+            icsLines.push('END:VCALENDAR');
+            const icsText = icsLines.join('\r\n');
+
+            // ダウンロード処理
+            const blob = new Blob([icsText], { type: 'text/calendar;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `ouj_${subCode}.ics`;
+            link.style.display = 'none';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+    </script>
+</body>
+</html>
